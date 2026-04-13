@@ -1,0 +1,201 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  Admin
+  Profesor
+  Estudiante
+}
+
+enum AgeType {
+  Adulto
+  Nino
+}
+
+enum PaymentStatus {
+  AL_DIA
+  PENDIENTE
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum MessageType {
+  MESSAGE
+  NOTIFICATION
+}
+
+enum RecipientScope {
+  USER
+  ALL
+}
+
+model User {
+  id                String            @id @default(cuid())
+  name              String
+  email             String            @unique
+  passwordHash      String?           @map("password_hash")
+  role              UserRole
+  avatarUrl         String?           @map("avatar_url")
+  phone             String?
+  profileComplete   Boolean           @default(false) @map("profile_complete")
+  birthDate         DateTime?         @map("birth_date")
+  ageType           AgeType?          @map("age_type")
+  address           String?
+  emergencyContact  String?           @map("emergency_contact")
+  bio               String?
+  specialty         String?
+  paymentStatus     PaymentStatus     @default(PENDIENTE) @map("payment_status")
+  nextDueAt         DateTime?         @map("next_due_at")
+  isActive          Boolean           @default(true) @map("is_active")
+  guardians         Guardian[]
+  classesTeaching   Class[]           @relation("ProfessorClasses")
+  classEnrollments  ClassEnrollment[] @relation("StudentEnrollments")
+  attendanceSessionsCreated AttendanceSession[] @relation("SessionCreator")
+  attendanceRecords AttendanceRecord[]
+  payments          Payment[]         @relation("StudentPayments")
+  paymentsRegistered Payment[]        @relation("PaymentRegistrar")
+  uploadedVideos    Video[]           @relation("VideoUploader")
+  receivedMessages  Message[]         @relation("MessageRecipient")
+  sentMessages      Message[]         @relation("MessageCreator")
+  refreshTokens     RefreshToken[]
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  @@map("users")
+}
+
+model Guardian {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  name         String
+  phone        String
+  email        String?
+  relationship String?
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("guardians")
+}
+
+model Class {
+  id                 String              @id @default(cuid())
+  name               String
+  level              String
+  professorId        String              @map("professor_id")
+  dayOfWeek          String              @map("day_of_week")
+  startTime          String              @map("start_time")
+  endTime            String              @map("end_time")
+  room               String
+  professor          User                @relation("ProfessorClasses", fields: [professorId], references: [id])
+  enrollments        ClassEnrollment[]
+  attendanceSessions AttendanceSession[]
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  @@map("classes")
+}
+
+model ClassEnrollment {
+  id        String           @id @default(cuid())
+  classId   String           @map("class_id")
+  studentId String           @map("student_id")
+  status    EnrollmentStatus @default(ACTIVE)
+  class     Class            @relation(fields: [classId], references: [id], onDelete: Cascade)
+  student   User             @relation("StudentEnrollments", fields: [studentId], references: [id], onDelete: Cascade)
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  @@unique([classId, studentId])
+  @@map("class_enrollments")
+}
+
+model AttendanceSession {
+  id          String             @id @default(cuid())
+  classId     String             @map("class_id")
+  sessionDate DateTime           @map("session_date")
+  createdBy   String             @map("created_by")
+  class       Class              @relation(fields: [classId], references: [id], onDelete: Cascade)
+  creator     User               @relation("SessionCreator", fields: [createdBy], references: [id])
+  records     AttendanceRecord[]
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  @@unique([classId, sessionDate])
+  @@map("attendance_sessions")
+}
+
+model AttendanceRecord {
+  id                  String            @id @default(cuid())
+  attendanceSessionId String            @map("attendance_session_id")
+  studentId           String            @map("student_id")
+  checkedInAt         DateTime          @default(now()) @map("checked_in_at")
+  attendanceSession   AttendanceSession @relation(fields: [attendanceSessionId], references: [id], onDelete: Cascade)
+  student             User              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([attendanceSessionId, studentId])
+  @@map("attendance_records")
+}
+
+model Payment {
+  id           String        @id @default(cuid())
+  studentId    String        @map("student_id")
+  amount       Decimal       @db.Decimal(10, 2)
+  paymentDate  DateTime      @map("payment_date")
+  dueDate      DateTime      @map("due_date")
+  status       PaymentStatus
+  registeredBy String        @map("registered_by")
+  student      User          @relation("StudentPayments", fields: [studentId], references: [id], onDelete: Cascade)
+  registrar    User          @relation("PaymentRegistrar", fields: [registeredBy], references: [id])
+  createdAt    DateTime      @default(now()) @map("created_at")
+
+  @@map("payments")
+}
+
+model Video {
+  id           String   @id @default(cuid())
+  title        String
+  description  String?
+  level        String
+  category     String
+  thumbnailUrl String?  @map("thumbnail_url")
+  videoUrl     String   @map("video_url")
+  uploadedBy   String   @map("uploaded_by")
+  duration     Int?
+  uploadedAt   DateTime @default(now()) @map("uploaded_at")
+  uploader     User     @relation("VideoUploader", fields: [uploadedBy], references: [id])
+
+  @@map("videos")
+}
+
+model Message {
+  id              String         @id @default(cuid())
+  type            MessageType
+  subject         String
+  body            String
+  recipientScope  RecipientScope @map("recipient_scope")
+  recipientUserId String?        @map("recipient_user_id")
+  createdBy       String         @map("created_by")
+  sentAt          DateTime       @default(now()) @map("sent_at")
+  recipient       User?          @relation("MessageRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+  creator         User           @relation("MessageCreator", fields: [createdBy], references: [id])
+
+  @@map("messages")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  tokenHash String   @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
